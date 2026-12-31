@@ -18,9 +18,7 @@ namespace Emychess.Interactions
         /// </summary>
         public void _RefreshCounter()
         {
-            int available = picker.board.GetPiecesAvailableCount(promotionType);
-            if (availableCountLabel != null) availableCountLabel.text = available.ToString();
-            DisableInteractive = promotionType == "pawn" || available <= 0;
+            availableCountLabel.text = picker.board.GetPiecesAvailableCount(promotionType).ToString();
         }
 
         public override void Interact()

@@ -1,4 +1,4 @@
-
+﻿
 using UdonSharp;
 using UnityEngine;
 using VRC.SDKBase;
@@ -16,27 +16,15 @@ namespace Emychess.Interactions
         [HideInInspector]
         public Piece targetPiece;
         private PromotionButton[] promotionButtons;
-        private bool promotionSide;
 
-        private void CachePromotionButtons()
+        public void Start()
         {
-            if (piecesButtonsParent == null) return;
             promotionButtons = new PromotionButton[piecesButtonsParent.transform.childCount];
             for(int i = 0; i < piecesButtonsParent.transform.childCount; i++)
             {
                 GameObject child = piecesButtonsParent.transform.GetChild(i).gameObject;
-                // Promotion piece prefabs also contain a Piece UdonBehaviour. A
-                // non-generic GetComponent could return that behaviour first and
-                // then try to read promotionType from the wrong Udon program.
-                promotionButtons[i] = child.GetComponent<PromotionButton>();
-                if (promotionButtons[i] != null && promotionButtons[i].promotionType == "pawn")
-                    child.SetActive(false);
+                promotionButtons[i] = (PromotionButton)(UdonSharpBehaviour)child.GetComponent(typeof(UdonBehaviour));
             }
-        }
-
-        public void Start()
-        {
-            CachePromotionButtons();
         }
         /// <summary>
         /// Function that shows the promotion interface above the specified piece
@@ -44,28 +32,20 @@ namespace Emychess.Interactions
         /// <param name="piece"></param>
         public void Setup(Piece piece)
         {
-            if (piece == null || !piece.gameObject.activeInHierarchy || piecesButtonsParent == null) return;
-            if (promotionButtons == null || promotionButtons.Length == 0) CachePromotionButtons();
             targetPiece = piece;
-            promotionSide = piece.white;
             board._AllPiecesUngrabbable();
-            // Keep the chooser inside the board footprint instead of directly
-            // under the player-facing control bar on the promotion rank.
-            float inwardOffset = targetPiece.white ? .85f : -.85f;
-            transform.localPosition = new Vector3(-(targetPiece.x + .5f), .12f,
-                -(targetPiece.y + .5f) + inwardOffset);
+            transform.localPosition = new Vector3(-(targetPiece.x + .5f), 0, -(targetPiece.y+.5f));
             transform.localRotation = targetPiece.white ? Quaternion.identity : Quaternion.identity * Quaternion.Euler(0, 180f, 0);
             piecesButtonsParent.SetActive(true);
             foreach(PromotionButton button in promotionButtons)
             {
-                if (button != null) button._RefreshCounter();
+                button._RefreshCounter();
             }
         }
         public void _PromotionDone()
         {
             _Hide();
-            if (board.chessManager.IsReplayAnalysisActive()) board.chessManager._EndReplayAnalysisTurn();
-            else board.chessManager.CompleteStandardTurn(promotionSide);
+            board.chessManager._EndTurn();
         }
         public void _Hide()
         {
@@ -73,35 +53,22 @@ namespace Emychess.Interactions
         }
         public void PromoteTo(string type)
         {
-            // A pawn is not a valid promotion result.
-            if (type == "pawn" || targetPiece == null || !targetPiece.gameObject.activeInHierarchy) return;
+            bool white = targetPiece.white;
+
+            if (type == "pawn")
+            {
+                _PromotionDone();
+                return;
+            }
             if (board.GetPiecesAvailableCount(type) > 0 )
             {
                 int x = targetPiece.x;
                 int y = targetPiece.y;
-                bool white = targetPiece.white;
-                Piece pawn = targetPiece;
-                bool replayAnalysis = board.chessManager.IsReplayAnalysisActive();
-                // Spawn first and retire the pawn only after success. A transient
-                // VRCObjectPool ownership failure can no longer delete the pawn
-                // and strand the turn with an empty promotion square.
-                Piece promotedPiece = replayAnalysis
-                    ? board._SpawnPieceLocal(x, y, white, type)
-                    : board._SpawnPiece(x, y, white, type);
-                if (promotedPiece == null)
-                {
-                    pawn._StabilizeBoardPosition();
-                    board._RegenerateGrid();
-                    return;
-                }
-                targetPiece = null;
-                if (replayAnalysis) pawn._ReturnToPoolLocal();
-                else pawn._ReturnToPool();
-                board._RegenerateGrid();
-                if (!replayAnalysis) board.chessManager.SetPendingPromotion(type);
-                board.chessManager.SendCustomNetworkEvent(VRC.Udon.Common.Interfaces.NetworkEventTarget.All, nameof(ChessManager.PlayPromotionSfx));
+                targetPiece._ReturnToPool();
+                board._SpawnPiece(x, y, white, type);
                 _PromotionDone();
             }
+            Debug.Log("[ChessManager] "+(white ? "White " : "Black ")+targetPiece.type+" promoted to "+type);
         }
         
     }
